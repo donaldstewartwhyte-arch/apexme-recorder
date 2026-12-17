@@ -97,8 +97,12 @@ async function start(){
   try{
     const audio={echoCancellation:false,noiseSuppression:!raw,autoGainControl:!raw};
     if(mode==='reel'){
-      stream=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30}}});
+      stream=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}});
       $('cam').srcObject=stream;$('cam').classList.toggle('mirror',facing==='user');await $('cam').play().catch(()=>{});
+      // Always record upright 9:16: draw the camera onto a portrait canvas, centre-cropped, and record that.
+      const c=document.createElement('canvas');c.width=1080;c.height=1920;const x=c.getContext('2d'),v=$('cam');
+      const frame=()=>{const vw=v.videoWidth,vh=v.videoHeight;if(vw&&vh){const r=Math.max(1080/vw,1920/vh),w=vw*r,h=vh*r;x.drawImage(v,(1080-w)/2,(1920-h)/2,w,h)}c._raf=requestAnimationFrame(frame)};frame();
+      const cs=c.captureStream(30);stream._c=c;stream._rec=new MediaStream([...cs.getVideoTracks(),...stream.getAudioTracks()]);
     }else{
       const mic=await navigator.mediaDevices.getUserMedia({audio});
       // VO is saved as a small video file: the spoken audio plus a still card naming the line, so apexme can store it.
@@ -113,7 +117,7 @@ async function start(){
 function wrap(x,t,X,Y,W,L){let line='';for(const w of String(t).split(' ')){const s=line?line+' '+w:w;if(x.measureText(s).width>W&&line){x.fillText(line,X,Y);Y+=L;line=w}else line=s}if(line)x.fillText(line,X,Y)}
 function meter(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const src=ac.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));an=ac.createAnalyser();an.fftSize=512;src.connect(an);const d=new Uint8Array(an.fftSize);
   const loop=()=>{an.getByteTimeDomainData(d);let p=0;for(const v of d)p=Math.max(p,Math.abs(v-128));$('meter').firstChild.style.width=Math.min(100,p/1.28)+'%';if(stream?._canvas)stream._canvas._card();raf=requestAnimationFrame(loop)};cancelAnimationFrame(raf);loop()}catch(e){}}
-function stop(){cancelAnimationFrame(raf);if(rec&&rec.state!=='inactive')rec.stop();if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;clearInterval(tick)}
+function stop(){cancelAnimationFrame(raf);if(rec&&rec.state!=='inactive')rec.stop();if(stream){if(stream._c)cancelAnimationFrame(stream._c._raf);if(stream._rec)stream._rec.getVideoTracks().forEach(t=>t.stop());stream.getTracks().forEach(t=>t.stop())}stream=null;$('cam').srcObject=null;clearInterval(tick)}
 function reset(){blob=null;$('playback').style.display='none';$('playback').removeAttribute('src');$('main').style.display='';$('after').style.display='none';$('go').textContent='Start';$('go').className='btn pri';$('timer').textContent='0:00';$('meter').firstChild.style.width='0'}
 
 $('go').onclick=async()=>{
@@ -121,7 +125,7 @@ $('go').onclick=async()=>{
   if(!stream&&!(await start()))return;
   const type=pickType();if(!type){msg('Recording is not supported in this browser. Use Safari (iPhone) or Chrome (Android).','err');return}
   ext=type.includes('mp4')?'mp4':'webm';chunks=[];
-  try{rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:mode==='vo'?60000:6000000,audioBitsPerSecond:mode==='vo'?128000:160000})}catch(e){rec=new MediaRecorder(stream)}
+  try{rec=new MediaRecorder(stream._rec||stream,{mimeType:type,videoBitsPerSecond:mode==='vo'?60000:6000000,audioBitsPerSecond:mode==='vo'?128000:160000})}catch(e){rec=new MediaRecorder(stream._rec||stream)}
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   rec.onstop=()=>{clearInterval(tick);blob=new Blob(chunks,{type:type.split(';')[0]});takes++;
     $('playback').src=URL.createObjectURL(blob);$('playback').style.display='block';$('main').style.display='none';$('after').style.display='';
