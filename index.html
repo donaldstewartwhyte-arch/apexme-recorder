@@ -102,26 +102,33 @@ async function start(){
       // Always record upright 9:16: draw the camera onto a portrait canvas, centre-cropped, and record that.
       const c=document.createElement('canvas');c.width=1080;c.height=1920;const x=c.getContext('2d'),v=$('cam');
       const frame=()=>{const vw=v.videoWidth,vh=v.videoHeight;if(vw&&vh){const r=Math.max(1080/vw,1920/vh),w=vw*r,h=vh*r;x.drawImage(v,(1080-w)/2,(1920-h)/2,w,h)}c._raf=requestAnimationFrame(frame)};frame();
-      const cs=c.captureStream(30);stream._c=c;stream._rec=new MediaStream([...cs.getVideoTracks(),...stream.getAudioTracks()]);
+      const cs=c.captureStream(30);stream._c=c;stream._rec=new MediaStream([...cs.getVideoTracks(),boosted(stream.getAudioTracks()[0])]);
     }else{
       const mic=await navigator.mediaDevices.getUserMedia({audio});
       // VO is saved as a small video file: the spoken audio plus a still card naming the line, so apexme can store it.
       const c=document.createElement('canvas');c.width=320;c.height=180;const x=c.getContext('2d');
       const card=()=>{x.fillStyle='#101416';x.fillRect(0,0,320,180);x.fillStyle='#DFFF65';x.font='700 18px Inter, sans-serif';x.fillText('apexme VO',16,34);x.fillStyle='#F4F5F1';x.font='600 13px Inter, sans-serif';wrap(x,lines[i],16,64,288,18)};
       card();c._card=card;const vs=c.captureStream(2);
-      stream=new MediaStream([...vs.getVideoTracks(),...mic.getAudioTracks()]);stream._canvas=c;
+      stream=new MediaStream([...vs.getVideoTracks(),boosted(mic.getAudioTracks()[0])]);stream._canvas=c;stream._mic=mic;
     }
     meter();return true
   }catch(e){msg(e.name==='NotAllowedError'?'Camera or mic permission was refused. Allow it in your browser settings for this site, then try again.':'Could not start: '+e.message,'err');return false}
 }
+function boosted(track){if(raw)return track;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+  const src=ac.createMediaStreamSource(new MediaStream([track]));
+  const comp=ac.createDynamicsCompressor();comp.threshold.value=-30;comp.knee.value=10;comp.ratio.value=4;comp.attack.value=0.004;comp.release.value=0.25;
+  const g=ac.createGain();g.gain.value=3;
+  const lim=ac.createDynamicsCompressor();lim.threshold.value=-2;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=0.001;lim.release.value=0.1;
+  const dst=ac.createMediaStreamDestination();src.connect(comp);comp.connect(g);g.connect(lim);lim.connect(dst);return dst.stream.getAudioTracks()[0]}catch(e){return track}}
 function wrap(x,t,X,Y,W,L){let line='';for(const w of String(t).split(' ')){const s=line?line+' '+w:w;if(x.measureText(s).width>W&&line){x.fillText(line,X,Y);Y+=L;line=w}else line=s}if(line)x.fillText(line,X,Y)}
 function meter(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const src=ac.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));an=ac.createAnalyser();an.fftSize=512;src.connect(an);const d=new Uint8Array(an.fftSize);
   const loop=()=>{an.getByteTimeDomainData(d);let p=0;for(const v of d)p=Math.max(p,Math.abs(v-128));$('meter').firstChild.style.width=Math.min(100,p/1.28)+'%';if(stream?._canvas)stream._canvas._card();raf=requestAnimationFrame(loop)};cancelAnimationFrame(raf);loop()}catch(e){}}
-function stop(){cancelAnimationFrame(raf);if(rec&&rec.state!=='inactive')rec.stop();if(stream){if(stream._c)cancelAnimationFrame(stream._c._raf);if(stream._rec)stream._rec.getVideoTracks().forEach(t=>t.stop());stream.getTracks().forEach(t=>t.stop())}stream=null;$('cam').srcObject=null;clearInterval(tick)}
+function stop(){cancelAnimationFrame(raf);if(rec&&rec.state!=='inactive')rec.stop();if(stream){if(stream._c)cancelAnimationFrame(stream._c._raf);if(stream._rec)stream._rec.getVideoTracks().forEach(t=>t.stop());stream.getTracks().forEach(t=>t.stop());if(stream._mic)stream._mic.getTracks().forEach(t=>t.stop())}stream=null;$('cam').srcObject=null;clearInterval(tick)}
 function reset(){blob=null;$('playback').style.display='none';$('playback').removeAttribute('src');$('main').style.display='';$('after').style.display='none';$('go').textContent='Start';$('go').className='btn pri';$('timer').textContent='0:00';$('meter').firstChild.style.width='0'}
 
 $('go').onclick=async()=>{
   if(rec&&rec.state==='recording'){rec.stop();return}
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();if(ac.state==='suspended')await ac.resume()}catch(e){}
   if(!stream&&!(await start()))return;
   const type=pickType();if(!type){msg('Recording is not supported in this browser. Use Safari (iPhone) or Chrome (Android).','err');return}
   ext=type.includes('mp4')?'mp4':'webm';chunks=[];
