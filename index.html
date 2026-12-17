@@ -153,7 +153,7 @@ function wirePreview(){try{const v=$('playback');if(!pac){pac=new (window.AudioC
     const low=pac.createBiquadFilter();low.type='peaking';low.frequency.value=100;low.Q.value=0.8;low.gain.value=1.5;
     const pres=pac.createBiquadFilter();pres.type='peaking';pres.frequency.value=3500;pres.Q.value=1;pres.gain.value=2;
     const comp=pac.createDynamicsCompressor();comp.threshold.value=-22;comp.ratio.value=3;comp.attack.value=0.01;comp.release.value=0.15;
-    const mk=pac.createGain();mk.gain.value=2.2;const lim=pac.createDynamicsCompressor();lim.threshold.value=-2;lim.ratio.value=20;lim.attack.value=0.001;
+    const mk=pac.createGain();mk.gain.value=1.5;const lim=pac.createDynamicsCompressor();lim.threshold.value=-2;lim.ratio.value=20;lim.attack.value=0.001;
     hp.connect(low);low.connect(warm);warm.connect(pres);pres.connect(comp);comp.connect(mk);mk.connect(lim);lim.connect(pac.destination);pchain=hp}
   psrc.disconnect();psrc.connect(polished?pchain:pac.destination);if(pac.state==='suspended')pac.resume()}catch(e){}}
 $('playback').addEventListener('play',wirePreview);
