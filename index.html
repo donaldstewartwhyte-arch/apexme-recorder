@@ -65,6 +65,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
   <div class="row" id="after" style="display:none">
     <button class="btn" id="retake">Retake</button>
     <button class="btn pri" id="save">Save take</button>
+    <button class="btn" id="saveph" style="display:none">Save to phone</button>
   </div>
   <p id="msg"></p>
 </div>
@@ -158,11 +159,17 @@ function wirePreview(){try{const v=$('playback');if(!pac){pac=new (window.AudioC
 $('playback').addEventListener('play',wirePreview);
 $('pol').onclick=()=>{polished=!polished;polLbl();if(psrc)wirePreview()};polLbl();
 $('retake').onclick=()=>{reset();if(mode==='reel')start();msg('Ready for another take.')};
+const back=(()=>{const o=P.get('o')||'';try{const u=new URL(o);return u.protocol==='https:'&&/(^|\.)(claude\.ai|claudeusercontent\.com)$/.test(u.hostname)?u.origin:''}catch(e){return ''}})();
+addEventListener('message',e=>{if(back&&e.origin===back&&e.data&&e.data.type==='apexme-ack'){msg(e.data.ok?'Saved in apexme. Switch back to apexme; the take is on the line.':'apexme could not save it: '+(e.data.error||'unknown error'),e.data.ok?'ok':'err')}});
 $('save').onclick=async()=>{
   if(!blob)return;const name=`apexme-${lineId}-take${takes}.${ext}`;const file=new File([blob],name,{type:blob.type});
+  if(back&&window.opener&&!window.opener.closed){try{window.opener.postMessage({type:'apexme-take',lineId,name,blob},back);msg('Sending to apexme…');setTimeout(()=>{if($('msg').textContent==='Sending to apexme…')msg('No answer from apexme. Is it still open? You can also save the file to your phone below.','err');$('saveph').style.display=''},6000);return}catch(e){}}
+  savePhone(file,name)};
+async function savePhone(file,name){
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});msg('Saved. In apexme, tap Add take on this line and pick '+name+'.','ok');return}}catch(e){if(e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
-  msg('Downloaded '+name+'. In apexme, tap Add take on this line and pick it.','ok')};
+  msg('Downloaded '+name+'. In apexme, tap Add take on this line and pick it.','ok')}
+$('saveph').onclick=()=>{if(!blob)return;const name=`apexme-${lineId}-take${takes}.${ext}`;savePhone(new File([blob],name,{type:blob.type}),name)};
 
 const micLbl=()=>{$('mic').textContent=raw?'Mic: raw (external mic)':'Mic: auto level'};micLbl();
 $('mic').onclick=()=>{raw=!raw;try{localStorage.setItem('apexme-raw2',raw?'1':'0')}catch(e){}micLbl();if(stream&&!(rec&&rec.state==='recording')){const m=mode;stop();reset();if(m==='reel')start()}msg(raw?'Raw mic: best with your external mic, no processing.':'Auto level: full-range voice with a gentle boost and limiter.')};
