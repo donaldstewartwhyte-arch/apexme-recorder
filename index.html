@@ -117,7 +117,7 @@ async function start(){
 function boosted(track){if(raw)return track;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();
   const src=ac.createMediaStreamSource(new MediaStream([track]));
   const comp=ac.createDynamicsCompressor();comp.threshold.value=-30;comp.knee.value=10;comp.ratio.value=4;comp.attack.value=0.004;comp.release.value=0.25;
-  const g=ac.createGain();g.gain.value=3;
+  const g=ac.createGain();g.gain.value=4;
   const lim=ac.createDynamicsCompressor();lim.threshold.value=-2;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=0.001;lim.release.value=0.1;
   const dst=ac.createMediaStreamDestination();src.connect(comp);comp.connect(g);g.connect(lim);lim.connect(dst);return dst.stream.getAudioTracks()[0]}catch(e){return track}}
 function wrap(x,t,X,Y,W,L){let line='';for(const w of String(t).split(' ')){const s=line?line+' '+w:w;if(x.measureText(s).width>W&&line){x.fillText(line,X,Y);Y+=L;line=w}else line=s}if(line)x.fillText(line,X,Y)}
