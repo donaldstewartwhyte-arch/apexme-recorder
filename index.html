@@ -135,12 +135,14 @@ $('go').onclick=async()=>{
   try{rec=new MediaRecorder(stream._rec||stream,{mimeType:type,videoBitsPerSecond:mode==='vo'?60000:6000000,audioBitsPerSecond:mode==='vo'?128000:160000})}catch(e){rec=new MediaRecorder(stream._rec||stream)}
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   rec.onstop=()=>{clearInterval(tick);blob=new Blob(chunks,{type:type.split(';')[0]});takes++;
+    // Release the mic before playback: on iPhone an open mic forces quiet earpiece-style playback.
+    stop();try{ac&&ac.suspend()}catch(e){}
     $('playback').src=URL.createObjectURL(blob);$('playback').style.display='block';$('main').style.display='none';$('after').style.display='';
     msg(`Take ${takes}: ${(blob.size/1048576).toFixed(1)} MB. Play it back, then Save take or Retake.`)};
   rec.start(1000);t0=Date.now();$('go').textContent='Stop';$('go').className='btn rec';msg(mode==='vo'?'Recording voice…':'Recording…');
   tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},250);
 };
-$('retake').onclick=()=>{reset();msg('Ready for another take.')};
+$('retake').onclick=()=>{reset();if(mode==='reel')start();msg('Ready for another take.')};
 $('save').onclick=async()=>{
   if(!blob)return;const name=`apexme-${lineId}-take${takes}.${ext}`;const file=new File([blob],name,{type:blob.type});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});msg('Saved. In apexme, tap Add take on this line and pick '+name+'.','ok');return}}catch(e){if(e.name==='AbortError')return}
