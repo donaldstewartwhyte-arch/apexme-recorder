@@ -23,7 +23,8 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #cam.mirror{transform:scaleX(-1)}
 #prompt{position:absolute;left:0;right:0;top:0;padding:18px 18px 28px;background:linear-gradient(#101416ee,#10141699 75%,transparent);font-family:Manrope;font-weight:800;font-size:clamp(24px,6.5vw,40px);line-height:1.2}
-#vo #prompt{position:static;background:none;font-size:clamp(28px,8vw,48px);padding:24px 8px}
+#prompt{max-height:30%;overflow-y:auto;font-size:clamp(18px,4.6vw,26px)}
+#vo #prompt{max-height:none;overflow:visible;position:static;background:none;font-size:clamp(28px,8vw,48px);padding:24px 8px}
 #next{display:block;margin-top:8px;font-family:Inter;font-weight:500;font-size:16px;color:var(--ink2)}
 #meter{position:absolute;left:16px;right:16px;bottom:16px;height:6px;border-radius:3px;background:#ffffff22;overflow:hidden}
 #meter i{display:block;height:100%;width:0;background:var(--accent)}
@@ -84,7 +85,8 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 {
 const $=id=>document.getElementById(id);
 const P=new URLSearchParams(location.search);
-const lines=P.getAll('l').filter(Boolean);
+const lines=P.getAll('l').filter(Boolean).flatMap(t=>{t=t.replace(/\[[^\]]*\]/g,' ').replace(/[ \t]+/g,' ').trim();if(t.length<=140)return t?[t]:[];
+  const out=[];let cur='';for(const sn of t.split(/(?<=[.!?])\s+/)){if(cur&&(cur+' '+sn).length>120){out.push(cur);cur=sn}else cur=cur?cur+' '+sn:sn}if(cur)out.push(cur);return out});
 if(!lines.length)lines.push(P.get('t')||'Open a line from apexme, or just record.');
 const lineId=(P.get('id')||'take').replace(/[^\w-]/g,'').slice(0,40)||'take';
 let raw=true;try{raw=localStorage.getItem('apexme-raw2')!=='0'}catch(e){}
@@ -105,14 +107,18 @@ function pickType(){
   const v=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
   for(const t of v)if(window.MediaRecorder&&MediaRecorder.isTypeSupported(t))return t;return ''}
 
-async function start(){
+let starting=false;
+async function start(){if(starting)return false;starting=true;try{return await start2()}finally{starting=false}}
+async function start2(){
   if(!navigator.mediaDevices?.getUserMedia){msg('This browser cannot use the camera or mic. Open this page in Safari (iPhone) or Chrome (Android).','err');return false}
   try{
     const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,sampleRate:48000};
     if(mode==='reel'){
-      try{stream=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}})}
-      catch(e1){if(e1.name==='NotAllowedError')throw e1;stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true})}
+      let st;try{st=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}})}
+      catch(e1){if(e1.name==='NotAllowedError')throw e1;st=await navigator.mediaDevices.getUserMedia({audio:true,video:true})}
+      if(stream)stop();stream=st;
       $('cam').srcObject=stream;$('cam').classList.toggle('mirror',facing==='user');await $('cam').play().catch(()=>{});
+      if(stream!==st){st.getTracks().forEach(t=>t.stop());return false}
       // Always record upright 9:16: draw the camera onto a portrait canvas, centre-cropped, and record that.
       const c=document.createElement('canvas');c.width=1080;c.height=1920;const x=c.getContext('2d'),v=$('cam');
       const frame=()=>{const vw=v.videoWidth,vh=v.videoHeight;if(vw&&vh){const r=Math.max(1080/vw,1920/vh),w=vw*r,h=vh*r;x.drawImage(v,(1080-w)/2,(1920-h)/2,w,h)}c._raf=requestAnimationFrame(frame)};frame();
