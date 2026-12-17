@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#101416">
+<title>apexme recorder</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Manrope:wght@700;800&display=swap">
+<style>
+:root{--bg:#101416;--surface:#1B211E;--si:#252D28;--border:#343D37;--accent:#DFFF65;--ink:#F4F5F1;--ink2:#A0AAA4;--err:#ED8585;--ok:#80C99A}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:inherit;cursor:pointer}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 10px) 16px calc(env(safe-area-inset-bottom) + 12px)}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wm{font-family:Manrope;font-weight:800;font-size:20px}.wm b{color:var(--accent)}
+.seg{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:3px}
+.seg button{border:0;background:none;padding:8px 14px;border-radius:9px;font-weight:600;color:var(--ink2);min-height:40px}
+.seg button.on{background:var(--si);color:var(--ink)}
+#stage{position:relative;flex:1;margin:12px 0;border-radius:16px;overflow:hidden;background:#000}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cam.mirror{transform:scaleX(-1)}
+#prompt{position:absolute;left:0;right:0;top:0;padding:18px 18px 28px;background:linear-gradient(#101416ee,#10141699 75%,transparent);font-family:Manrope;font-weight:800;font-size:clamp(24px,6.5vw,40px);line-height:1.2}
+#vo #prompt{position:static;background:none;font-size:clamp(28px,8vw,48px);padding:24px 8px}
+#next{display:block;margin-top:8px;font-family:Inter;font-weight:500;font-size:16px;color:var(--ink2)}
+#meter{position:absolute;left:16px;right:16px;bottom:16px;height:6px;border-radius:3px;background:#ffffff22;overflow:hidden}
+#meter i{display:block;height:100%;width:0;background:var(--accent)}
+#timer{position:absolute;right:14px;bottom:30px;font-variant-numeric:tabular-nums;font-weight:700;background:#000a;border-radius:8px;padding:2px 8px}
+#playback{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;display:none}
+.row{display:flex;gap:10px;align-items:center}
+.btn{min-height:56px;flex:1;border-radius:14px;border:1px solid var(--border);background:var(--si);font-weight:700;font-size:17px}
+.btn.pri{background:var(--accent);color:#101416;border-color:var(--accent)}
+.btn.rec{background:#ED8585;color:#101416;border-color:#ED8585}
+.btn:disabled{opacity:.4}
+.small{font-size:13px;color:var(--ink2)}
+#msg{min-height:20px;margin:8px 0 0;font-size:14px;color:var(--ink2)}
+#msg.err{color:var(--err)}#msg.ok{color:var(--ok)}
+.ctrl{display:flex;gap:8px;margin-bottom:10px}
+.ctrl button{min-height:44px;border-radius:10px;border:1px solid var(--border);background:var(--surface);padding:0 12px;font-weight:600}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="wm">apex<b>me.</b> <span class="small">recorder</span></div>
+    <div class="seg" role="tablist"><button id="m-vo">VO</button><button id="m-reel">Reel</button></div>
+  </header>
+  <div id="stage">
+    <video id="cam" playsinline muted autoplay></video>
+    <div id="prompt"><span id="line"></span><span id="next"></span></div>
+    <video id="playback" playsinline controls></video>
+    <div id="meter"><i></i></div>
+    <div id="timer">0:00</div>
+  </div>
+  <div class="ctrl">
+    <button id="prev">Back</button><button id="fwd">Next line</button><span class="small" id="pos" style="align-self:center"></span>
+    <button id="flip" style="margin-left:auto">Flip camera</button>
+  </div>
+  <div class="row" id="main">
+    <button class="btn pri" id="go">Start</button>
+  </div>
+  <div class="row" id="after" style="display:none">
+    <button class="btn" id="retake">Retake</button>
+    <button class="btn pri" id="save">Save take</button>
+  </div>
+  <p id="msg"></p>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const P=new URLSearchParams(location.search);
+const lines=P.getAll('l').filter(Boolean);
+if(!lines.length)lines.push(P.get('t')||'Open a line from apexme, or just record.');
+const lineId=(P.get('id')||'take').replace(/[^\w-]/g,'').slice(0,40)||'take';
+let mode=P.get('mode')==='reel'?'reel':'vo',facing='user',i=0,stream=null,rec=null,chunks=[],blob=null,ext='mp4',t0=0,tick=0,ac=null,an=null,raf=0,takes=0;
+const msg=(t,k)=>{$('msg').textContent=t;$('msg').className=k||''};
+
+function draw(){$('line').textContent=lines[i];$('next').textContent=lines[i+1]?'Next: '+lines[i+1]:'';$('pos').textContent=lines.length>1?(i+1)+' of '+lines.length:'';$('prev').disabled=i===0;$('fwd').disabled=i>=lines.length-1;$('prev').style.display=$('fwd').style.display=lines.length>1?'':'none'}
+$('prev').onclick=()=>{if(i>0){i--;draw()}};$('fwd').onclick=()=>{if(i<lines.length-1){i++;draw()}};
+$('line').onclick=()=>$('fwd').click();
+
+function setMode(m){mode=m;$('m-vo').classList.toggle('on',m==='vo');$('m-reel').classList.toggle('on',m==='reel');
+  document.body.id=m==='vo'?'vo':'reel';$('cam').style.display=m==='reel'?'':'none';$('flip').style.display=m==='reel'?'':'none';
+  stop();reset();if(m==='reel')start()}
+$('m-vo').onclick=()=>setMode('vo');$('m-reel').onclick=()=>setMode('reel');
+$('flip').onclick=()=>{facing=facing==='user'?'environment':'user';if(stream){stop();start()}};
+
+function pickType(){
+  const v=['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  for(const t of v)if(window.MediaRecorder&&MediaRecorder.isTypeSupported(t))return t;return ''}
+
+async function start(){
+  if(!navigator.mediaDevices?.getUserMedia){msg('This browser cannot use the camera or mic. Open this page in Safari (iPhone) or Chrome (Android).','err');return false}
+  try{
+    const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+    if(mode==='reel'){
+      stream=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30}}});
+      $('cam').srcObject=stream;$('cam').classList.toggle('mirror',facing==='user');await $('cam').play().catch(()=>{});
+    }else{
+      const mic=await navigator.mediaDevices.getUserMedia({audio});
+      // VO is saved as a small video file: the spoken audio plus a still card naming the line, so apexme can store it.
+      const c=document.createElement('canvas');c.width=320;c.height=180;const x=c.getContext('2d');
+      const card=()=>{x.fillStyle='#101416';x.fillRect(0,0,320,180);x.fillStyle='#DFFF65';x.font='700 18px Inter, sans-serif';x.fillText('apexme VO',16,34);x.fillStyle='#F4F5F1';x.font='600 13px Inter, sans-serif';wrap(x,lines[i],16,64,288,18)};
+      card();c._card=card;const vs=c.captureStream(2);
+      stream=new MediaStream([...vs.getVideoTracks(),...mic.getAudioTracks()]);stream._canvas=c;
+    }
+    meter();return true
+  }catch(e){msg(e.name==='NotAllowedError'?'Camera or mic permission was refused. Allow it in your browser settings for this site, then try again.':'Could not start: '+e.message,'err');return false}
+}
+function wrap(x,t,X,Y,W,L){let line='';for(const w of String(t).split(' ')){const s=line?line+' '+w:w;if(x.measureText(s).width>W&&line){x.fillText(line,X,Y);Y+=L;line=w}else line=s}if(line)x.fillText(line,X,Y)}
+function meter(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const src=ac.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));an=ac.createAnalyser();an.fftSize=512;src.connect(an);const d=new Uint8Array(an.fftSize);
+  const loop=()=>{an.getByteTimeDomainData(d);let p=0;for(const v of d)p=Math.max(p,Math.abs(v-128));$('meter').firstChild.style.width=Math.min(100,p/1.28)+'%';if(stream?._canvas)stream._canvas._card();raf=requestAnimationFrame(loop)};cancelAnimationFrame(raf);loop()}catch(e){}}
+function stop(){cancelAnimationFrame(raf);if(rec&&rec.state!=='inactive')rec.stop();if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;clearInterval(tick)}
+function reset(){blob=null;$('playback').style.display='none';$('playback').removeAttribute('src');$('main').style.display='';$('after').style.display='none';$('go').textContent='Start';$('go').className='btn pri';$('timer').textContent='0:00';$('meter').firstChild.style.width='0'}
+
+$('go').onclick=async()=>{
+  if(rec&&rec.state==='recording'){rec.stop();return}
+  if(!stream&&!(await start()))return;
+  const type=pickType();if(!type){msg('Recording is not supported in this browser. Use Safari (iPhone) or Chrome (Android).','err');return}
+  ext=type.includes('mp4')?'mp4':'webm';chunks=[];
+  try{rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:mode==='vo'?60000:6000000,audioBitsPerSecond:mode==='vo'?128000:160000})}catch(e){rec=new MediaRecorder(stream)}
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  rec.onstop=()=>{clearInterval(tick);blob=new Blob(chunks,{type:type.split(';')[0]});takes++;
+    $('playback').src=URL.createObjectURL(blob);$('playback').style.display='block';$('main').style.display='none';$('after').style.display='';
+    msg(`Take ${takes}: ${(blob.size/1048576).toFixed(1)} MB. Play it back, then Save take or Retake.`)};
+  rec.start(1000);t0=Date.now();$('go').textContent='Stop';$('go').className='btn rec';msg(mode==='vo'?'Recording voice…':'Recording…');
+  tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},250);
+};
+$('retake').onclick=()=>{reset();msg('Ready for another take.')};
+$('save').onclick=async()=>{
+  if(!blob)return;const name=`apexme-${lineId}-take${takes}.${ext}`;const file=new File([blob],name,{type:blob.type});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});msg('Saved. In apexme, tap Add take on this line and pick '+name+'.','ok');return}}catch(e){if(e.name==='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  msg('Downloaded '+name+'. In apexme, tap Add take on this line and pick it.','ok')};
+
+draw();setMode(mode);
+}
+</script>
+</body>
+</html>
