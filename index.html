@@ -95,7 +95,7 @@ function pickType(){
 async function start(){
   if(!navigator.mediaDevices?.getUserMedia){msg('This browser cannot use the camera or mic. Open this page in Safari (iPhone) or Chrome (Android).','err');return false}
   try{
-    const audio={echoCancellation:false,noiseSuppression:!raw,autoGainControl:!raw};
+    const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,sampleRate:48000};
     if(mode==='reel'){
       stream=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}});
       $('cam').srcObject=stream;$('cam').classList.toggle('mirror',facing==='user');await $('cam').play().catch(()=>{});
@@ -132,7 +132,7 @@ $('go').onclick=async()=>{
   if(!stream&&!(await start()))return;
   const type=pickType();if(!type){msg('Recording is not supported in this browser. Use Safari (iPhone) or Chrome (Android).','err');return}
   ext=type.includes('mp4')?'mp4':'webm';chunks=[];
-  try{rec=new MediaRecorder(stream._rec||stream,{mimeType:type,videoBitsPerSecond:mode==='vo'?60000:6000000,audioBitsPerSecond:mode==='vo'?128000:160000})}catch(e){rec=new MediaRecorder(stream._rec||stream)}
+  try{rec=new MediaRecorder(stream._rec||stream,{mimeType:type,videoBitsPerSecond:mode==='vo'?60000:6000000,audioBitsPerSecond:192000})}catch(e){rec=new MediaRecorder(stream._rec||stream)}
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
   rec.onstop=()=>{clearInterval(tick);blob=new Blob(chunks,{type:type.split(';')[0]});takes++;
     // Release the mic before playback: on iPhone an open mic forces quiet earpiece-style playback.
@@ -150,7 +150,7 @@ $('save').onclick=async()=>{
   msg('Downloaded '+name+'. In apexme, tap Add take on this line and pick it.','ok')};
 
 const micLbl=()=>{$('mic').textContent=raw?'Mic: raw (external mic)':'Mic: auto level'};micLbl();
-$('mic').onclick=()=>{raw=!raw;try{localStorage.setItem('apexme-raw',raw?'1':'0')}catch(e){}micLbl();if(stream&&!(rec&&rec.state==='recording')){const m=mode;stop();reset();if(m==='reel')start()}msg(raw?'Raw mic: best with your external mic, no processing.':'Auto level: phone evens out your volume, louder takes.')};
+$('mic').onclick=()=>{raw=!raw;try{localStorage.setItem('apexme-raw',raw?'1':'0')}catch(e){}micLbl();if(stream&&!(rec&&rec.state==='recording')){const m=mode;stop();reset();if(m==='reel')start()}msg(raw?'Raw mic: best with your external mic, no processing.':'Auto level: full-range voice with a gentle boost and limiter.')};
 draw();setMode(mode);
 }
 </script>
