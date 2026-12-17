@@ -18,6 +18,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .seg{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:3px}
 .seg button{border:0;background:none;padding:8px 14px;border-radius:9px;font-weight:600;color:var(--ink2);min-height:40px}
 .seg button.on{background:var(--si);color:var(--ink)}
+.cl{border:1px solid var(--border);background:var(--surface);border-radius:10px;min-height:44px;padding:0 12px;font-weight:600;color:var(--ink2)}.cl.on{color:#101416;background:var(--accent);border-color:var(--accent)}
 #stage{position:relative;flex:1;margin:12px 0;border-radius:16px;overflow:hidden;background:#000}
 #cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #cam.mirror{transform:scaleX(-1)}
@@ -45,8 +46,15 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 <div id="app">
   <header>
     <div class="wm">apex<b>me.</b> <span class="small">recorder</span></div>
-    <div class="seg" role="tablist"><button id="m-vo">VO</button><button id="m-reel">Reel</button></div>
+    <div class="row" style="gap:8px"><button id="cloud" class="cl">Cloud</button><div class="seg" role="tablist"><button id="m-vo">VO</button><button id="m-reel">Reel</button></div></div>
   </header>
+  <div id="cpanel" style="display:none;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px;margin-top:10px">
+    <div style="font-weight:700;margin-bottom:6px">Cloud saving (GitHub)</div>
+    <div class="small" style="margin-bottom:8px">Paste your fine-grained GitHub token for the apexme-takes repo. It stays on this phone only.</div>
+    <input id="tok" type="password" autocomplete="off" placeholder="github_pat_…" style="width:100%;min-height:48px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--ink);padding:0 12px;font-size:16px">
+    <div class="row" style="margin-top:10px"><button class="btn pri" id="tok-save" style="min-height:48px">Save and test</button><button class="btn" id="tok-del" style="min-height:48px">Remove</button></div>
+    <div id="cmsg" class="small" style="margin-top:8px"></div>
+  </div>
   <div id="stage">
     <video id="cam" playsinline muted autoplay></video>
     <div id="prompt"><span id="line"></span><span id="next"></span></div>
@@ -159,10 +167,32 @@ function wirePreview(){try{const v=$('playback');if(!pac){pac=new (window.AudioC
 $('playback').addEventListener('play',wirePreview);
 $('pol').onclick=()=>{polished=!polished;polLbl();if(psrc)wirePreview()};polLbl();
 $('retake').onclick=()=>{reset();if(mode==='reel')start();msg('Ready for another take.')};
+const REPO='donaldstewartwhyte-arch/apexme-takes';
+const getTok=()=>{try{return localStorage.getItem('apexme-gh-token')||''}catch(e){return ''}};
+const cloudLbl=()=>{const on=!!getTok();$('cloud').textContent=on?'Cloud on':'Cloud off';$('cloud').classList.toggle('on',on)};cloudLbl();
+$('cloud').onclick=()=>{const p=$('cpanel');p.style.display=p.style.display==='none'?'':'none'};
+async function gh(path,opt={}){const r=await fetch('https://api.github.com'+path,{...opt,headers:{'Accept':'application/vnd.github+json','Authorization':'Bearer '+getTok(),'X-GitHub-Api-Version':'2022-11-28',...(opt.headers||{})}});return r}
+$('tok-save').onclick=async()=>{const t=$('tok').value.trim();if(!t){$('cmsg').textContent='Paste the token first.';return}
+  try{localStorage.setItem('apexme-gh-token',t)}catch(e){$('cmsg').textContent='This browser could not store the token.';return}
+  $('tok').value='';$('cmsg').textContent='Testing…';
+  try{const r=await gh('/repos/'+REPO);$('cmsg').textContent=r.ok?'Connected to apexme-takes. Save take now uploads automatically.':(r.status===404||r.status===401?'Token refused: check it has access to apexme-takes with Contents read and write.':'GitHub answered '+r.status)}catch(e){$('cmsg').textContent='Could not reach GitHub: '+e.message}
+  cloudLbl()};
+$('tok-del').onclick=()=>{try{localStorage.removeItem('apexme-gh-token')}catch(e){}cloudLbl();$('cmsg').textContent='Token removed from this phone.'};
+function b64(blob){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(String(fr.result).split(',')[1]);fr.onerror=()=>rej(fr.error);fr.readAsDataURL(blob)})}
+async function cloudSave(blob,name){
+  const ts=new Date().toISOString().replace(/[:.]/g,'-');const path=`takes/${lineId}/${ts}-${name}`;
+  const meta={lineId,mode,lines:lines.slice(0,40),savedAt:new Date().toISOString(),takes,name};
+  const r=await gh(`/repos/${REPO}/contents/${encodeURI(path)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'take '+lineId+' '+mode,content:await b64(blob)})});
+  if(!r.ok){let m='';try{m=(await r.json()).message}catch(e){}throw new Error('GitHub '+r.status+(m?': '+m:''))}
+  await gh(`/repos/${REPO}/contents/${encodeURI(path+'.json')}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'meta '+lineId,content:btoa(unescape(encodeURIComponent(JSON.stringify(meta,null,1))))})}).catch(()=>{});
+  return path}
 const back=(()=>{const o=P.get('o')||'';try{const u=new URL(o);return u.protocol==='https:'&&/(^|\.)(claude\.ai|claudeusercontent\.com)$/.test(u.hostname)?u.origin:''}catch(e){return ''}})();
 addEventListener('message',e=>{if(back&&e.origin===back&&e.data&&e.data.type==='apexme-ack'){msg(e.data.ok?'Saved in apexme. Switch back to apexme; the take is on the line.':'apexme could not save it: '+(e.data.error||'unknown error'),e.data.ok?'ok':'err')}});
 $('save').onclick=async()=>{
   if(!blob)return;const name=`apexme-${lineId}-take${takes}.${ext}`;const file=new File([blob],name,{type:blob.type});
+  if(getTok()){$('save').disabled=true;msg('Saving to cloud…');
+    try{await cloudSave(blob,name);msg('Saved to the cloud. Claude polishes it and puts it on the line in apexme.','ok');$('save').disabled=false;return}
+    catch(e){$('save').disabled=false;msg('Cloud save failed ('+e.message+'). Use Save to phone so the take is kept.','err');$('saveph').style.display='';return}}
   if(back&&window.opener&&!window.opener.closed){try{window.opener.postMessage({type:'apexme-take',lineId,name,blob},back);msg('Sending to apexme…');setTimeout(()=>{if($('msg').textContent==='Sending to apexme…')msg('No answer from apexme. Is it still open? You can also save the file to your phone below.','err');$('saveph').style.display=''},6000);return}catch(e){}}
   savePhone(file,name)};
 async function savePhone(file,name){
