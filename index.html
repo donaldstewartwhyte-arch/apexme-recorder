@@ -68,7 +68,9 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
   </div>
   <div class="row" id="main">
     <button class="btn pri" id="go">Start</button>
+    <button class="btn" id="up">Upload from gallery</button>
   </div>
+  <input type="file" id="upf" accept="video/*,audio/*" style="display:none">
   <div class="row" id="pol-row" style="display:none;margin-bottom:8px"><button class="btn" id="pol" style="min-height:44px;font-size:15px"></button></div>
   <div id="choice" style="display:none;margin-bottom:8px"><div class="small" style="margin-bottom:6px">This line already has a take. What should happen to the older one?</div><div class="row"><button class="btn" id="ch-replace">Delete older take</button><button class="btn pri" id="ch-keep">Keep both</button></div></div>
   <div class="row" id="after" style="display:none">
@@ -108,7 +110,8 @@ async function start(){
   try{
     const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1,sampleRate:48000};
     if(mode==='reel'){
-      stream=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}});
+      try{stream=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}})}
+      catch(e1){if(e1.name==='NotAllowedError')throw e1;stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true})}
       $('cam').srcObject=stream;$('cam').classList.toggle('mirror',facing==='user');await $('cam').play().catch(()=>{});
       // Always record upright 9:16: draw the camera onto a portrait canvas, centre-cropped, and record that.
       const c=document.createElement('canvas');c.width=1080;c.height=1920;const x=c.getContext('2d'),v=$('cam');
@@ -123,7 +126,7 @@ async function start(){
       stream=new MediaStream([...vs.getVideoTracks(),boosted(mic.getAudioTracks()[0])]);stream._canvas=c;stream._mic=mic;
     }
     meter();return true
-  }catch(e){msg(e.name==='NotAllowedError'?'Camera or mic permission was refused. Allow it in your browser settings for this site, then try again.':'Could not start: '+e.message,'err');return false}
+  }catch(e){msg((e.name==='NotAllowedError'?'Camera or mic permission was refused here. ':'The camera could not start here ('+e.name+'). ')+'Film it in your Camera app instead and tap Upload from gallery, or open this page in Safari or Chrome and allow the camera.','err');return false}
 }
 function boosted(track){if(raw)return track;try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();
   const src=ac.createMediaStreamSource(new MediaStream([track]));
@@ -184,7 +187,7 @@ async function existingTakes(){try{const r=await gh(`/repos/${REPO}/contents/tak
 function askKeep(){return new Promise(res=>{$('choice').style.display='';$('after').style.display='none';const done=v=>{$('choice').style.display='none';$('after').style.display='';res(v)};$('ch-replace').onclick=()=>done(true);$('ch-keep').onclick=()=>done(false)})}
 async function cloudSave(blob,name,replace){
   const ts=new Date().toISOString().replace(/[:.]/g,'-');const path=`takes/${lineId}/${ts}-${name}`;
-  const meta={lineId,mode,lines:lines.slice(0,40),savedAt:new Date().toISOString(),takes,name,replace:!!replace};
+  const meta={lineId,mode,kind:P.get('k')||'',upload:blob instanceof File,lines:lines.slice(0,40),savedAt:new Date().toISOString(),takes,name,replace:!!replace};
   const r=await gh(`/repos/${REPO}/contents/${encodeURI(path)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'take '+lineId+' '+mode,content:await b64(blob)})});
   if(!r.ok){let m='';try{m=(await r.json()).message}catch(e){}throw new Error('GitHub '+r.status+(m?': '+m:''))}
   await gh(`/repos/${REPO}/contents/${encodeURI(path+'.json')}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'meta '+lineId,content:btoa(unescape(encodeURIComponent(JSON.stringify(meta,null,1))))})}).catch(()=>{});
@@ -204,6 +207,13 @@ async function savePhone(file,name){
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});msg('Saved. In apexme, tap Add take on this line and pick '+name+'.','ok');return}}catch(e){if(e.name==='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
   msg('Downloaded '+name+'. In apexme, tap Add take on this line and pick it.','ok')}
+$('up').onclick=()=>$('upf').click();
+$('upf').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  if(f.size>95*1048576){msg('That file is '+Math.round(f.size/1048576)+' MB. The cloud takes up to 95 MB per file: trim it in Photos first, or film at 1080p 30fps.','err');return}
+  try{stop()}catch(x){}blob=f;takes++;const m=(f.name.match(/\.([a-z0-9]+)$/i)||[,'mp4'])[1].toLowerCase();ext=m;
+  $('playback').src=URL.createObjectURL(f);$('playback').style.display='block';$('main').style.display='none';$('after').style.display='';
+  msg('Uploaded from your gallery: '+f.name+'. Check it, then tap Save take.','ok')};
+if(P.get('upload')==='1')msg('Tap Upload from gallery to pick your clip or screen recording.');
 $('saveph').onclick=()=>{if(!blob)return;const name=`apexme-${lineId}-take${takes}.${ext}`;savePhone(new File([blob],name,{type:blob.type}),name)};
 
 const micLbl=()=>{$('mic').textContent=raw?'Mic: raw (external mic)':'Mic: auto level'};micLbl();
