@@ -61,6 +61,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
   <div class="row" id="main">
     <button class="btn pri" id="go">Start</button>
   </div>
+  <div class="row" id="pol-row" style="display:none;margin-bottom:8px"><button class="btn" id="pol" style="min-height:44px;font-size:15px"></button></div>
   <div class="row" id="after" style="display:none">
     <button class="btn" id="retake">Retake</button>
     <button class="btn pri" id="save">Save take</button>
@@ -74,7 +75,7 @@ const P=new URLSearchParams(location.search);
 const lines=P.getAll('l').filter(Boolean);
 if(!lines.length)lines.push(P.get('t')||'Open a line from apexme, or just record.');
 const lineId=(P.get('id')||'take').replace(/[^\w-]/g,'').slice(0,40)||'take';
-let raw=false;try{raw=localStorage.getItem('apexme-raw')==='1'}catch(e){}
+let raw=true;try{raw=localStorage.getItem('apexme-raw2')!=='0'}catch(e){}
 let mode=P.get('mode')==='reel'?'reel':'vo',facing='user',i=0,stream=null,rec=null,chunks=[],blob=null,ext='mp4',t0=0,tick=0,ac=null,an=null,raf=0,takes=0;
 const msg=(t,k)=>{$('msg').textContent=t;$('msg').className=k||''};
 
@@ -124,7 +125,7 @@ function wrap(x,t,X,Y,W,L){let line='';for(const w of String(t).split(' ')){cons
 function meter(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const src=ac.createMediaStreamSource(new MediaStream(stream.getAudioTracks()));an=ac.createAnalyser();an.fftSize=512;src.connect(an);const d=new Uint8Array(an.fftSize);
   const loop=()=>{an.getByteTimeDomainData(d);let p=0;for(const v of d)p=Math.max(p,Math.abs(v-128));$('meter').firstChild.style.width=Math.min(100,p/1.28)+'%';if(stream?._canvas)stream._canvas._card();raf=requestAnimationFrame(loop)};cancelAnimationFrame(raf);loop()}catch(e){}}
 function stop(){cancelAnimationFrame(raf);if(rec&&rec.state!=='inactive')rec.stop();if(stream){if(stream._c)cancelAnimationFrame(stream._c._raf);if(stream._rec)stream._rec.getVideoTracks().forEach(t=>t.stop());stream.getTracks().forEach(t=>t.stop());if(stream._mic)stream._mic.getTracks().forEach(t=>t.stop())}stream=null;$('cam').srcObject=null;clearInterval(tick)}
-function reset(){blob=null;$('playback').style.display='none';$('playback').removeAttribute('src');$('main').style.display='';$('after').style.display='none';$('go').textContent='Start';$('go').className='btn pri';$('timer').textContent='0:00';$('meter').firstChild.style.width='0'}
+function reset(){blob=null;$('pol-row').style.display='none';$('playback').style.display='none';$('playback').removeAttribute('src');$('main').style.display='';$('after').style.display='none';$('go').textContent='Start';$('go').className='btn pri';$('timer').textContent='0:00';$('meter').firstChild.style.width='0'}
 
 $('go').onclick=async()=>{
   if(rec&&rec.state==='recording'){rec.stop();return}
@@ -137,11 +138,25 @@ $('go').onclick=async()=>{
   rec.onstop=()=>{clearInterval(tick);blob=new Blob(chunks,{type:type.split(';')[0]});takes++;
     // Release the mic before playback: on iPhone an open mic forces quiet earpiece-style playback.
     stop();try{ac&&ac.suspend()}catch(e){}
-    $('playback').src=URL.createObjectURL(blob);$('playback').style.display='block';$('main').style.display='none';$('after').style.display='';
+    $('playback').src=URL.createObjectURL(blob);$('playback').style.display='block';$('main').style.display='none';$('after').style.display='';$('pol-row').style.display='';
     msg(`Take ${takes}: ${(blob.size/1048576).toFixed(1)} MB. Play it back, then Save take or Retake.`)};
   rec.start(1000);t0=Date.now();$('go').textContent='Stop';$('go').className='btn rec';msg(mode==='vo'?'Recording voice…':'Recording…');
   tick=setInterval(()=>{const s=Math.floor((Date.now()-t0)/1000);$('timer').textContent=Math.floor(s/60)+':'+String(s%60).padStart(2,'0')},250);
 };
+// Polished preview: hear the take with the same voice polish the edit will apply.
+let pac=null,psrc=null,pchain=null,polished=true;
+function polLbl(){$('pol').textContent=polished?'Hearing: polished preview (tap for original)':'Hearing: original (tap for polished)'}
+function wirePreview(){try{const v=$('playback');if(!pac){pac=new (window.AudioContext||window.webkitAudioContext)();psrc=pac.createMediaElementSource(v);
+    const hp=pac.createBiquadFilter();hp.type='highpass';hp.frequency.value=80;
+    const warm=pac.createBiquadFilter();warm.type='peaking';warm.frequency.value=180;warm.Q.value=0.8;warm.gain.value=3.5;
+    const low=pac.createBiquadFilter();low.type='peaking';low.frequency.value=100;low.Q.value=0.8;low.gain.value=1.5;
+    const pres=pac.createBiquadFilter();pres.type='peaking';pres.frequency.value=3500;pres.Q.value=1;pres.gain.value=2;
+    const comp=pac.createDynamicsCompressor();comp.threshold.value=-22;comp.ratio.value=3;comp.attack.value=0.01;comp.release.value=0.15;
+    const mk=pac.createGain();mk.gain.value=2.2;const lim=pac.createDynamicsCompressor();lim.threshold.value=-2;lim.ratio.value=20;lim.attack.value=0.001;
+    hp.connect(low);low.connect(warm);warm.connect(pres);pres.connect(comp);comp.connect(mk);mk.connect(lim);lim.connect(pac.destination);pchain=hp}
+  psrc.disconnect();psrc.connect(polished?pchain:pac.destination);if(pac.state==='suspended')pac.resume()}catch(e){}}
+$('playback').addEventListener('play',wirePreview);
+$('pol').onclick=()=>{polished=!polished;polLbl();if(psrc)wirePreview()};polLbl();
 $('retake').onclick=()=>{reset();if(mode==='reel')start();msg('Ready for another take.')};
 $('save').onclick=async()=>{
   if(!blob)return;const name=`apexme-${lineId}-take${takes}.${ext}`;const file=new File([blob],name,{type:blob.type});
@@ -150,7 +165,7 @@ $('save').onclick=async()=>{
   msg('Downloaded '+name+'. In apexme, tap Add take on this line and pick it.','ok')};
 
 const micLbl=()=>{$('mic').textContent=raw?'Mic: raw (external mic)':'Mic: auto level'};micLbl();
-$('mic').onclick=()=>{raw=!raw;try{localStorage.setItem('apexme-raw',raw?'1':'0')}catch(e){}micLbl();if(stream&&!(rec&&rec.state==='recording')){const m=mode;stop();reset();if(m==='reel')start()}msg(raw?'Raw mic: best with your external mic, no processing.':'Auto level: full-range voice with a gentle boost and limiter.')};
+$('mic').onclick=()=>{raw=!raw;try{localStorage.setItem('apexme-raw2',raw?'1':'0')}catch(e){}micLbl();if(stream&&!(rec&&rec.state==='recording')){const m=mode;stop();reset();if(m==='reel')start()}msg(raw?'Raw mic: best with your external mic, no processing.':'Auto level: full-range voice with a gentle boost and limiter.')};
 draw();setMode(mode);
 }
 </script>
