@@ -56,7 +56,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
   </div>
   <div class="ctrl">
     <button id="prev">Back</button><button id="fwd">Next line</button><span class="small" id="pos" style="align-self:center"></span>
-    <button id="flip" style="margin-left:auto">Flip camera</button>
+    <button id="mic" style="margin-left:auto"></button><button id="flip">Flip camera</button>
   </div>
   <div class="row" id="main">
     <button class="btn pri" id="go">Start</button>
@@ -74,6 +74,7 @@ const P=new URLSearchParams(location.search);
 const lines=P.getAll('l').filter(Boolean);
 if(!lines.length)lines.push(P.get('t')||'Open a line from apexme, or just record.');
 const lineId=(P.get('id')||'take').replace(/[^\w-]/g,'').slice(0,40)||'take';
+let raw=false;try{raw=localStorage.getItem('apexme-raw')==='1'}catch(e){}
 let mode=P.get('mode')==='reel'?'reel':'vo',facing='user',i=0,stream=null,rec=null,chunks=[],blob=null,ext='mp4',t0=0,tick=0,ac=null,an=null,raf=0,takes=0;
 const msg=(t,k)=>{$('msg').textContent=t;$('msg').className=k||''};
 
@@ -94,7 +95,7 @@ function pickType(){
 async function start(){
   if(!navigator.mediaDevices?.getUserMedia){msg('This browser cannot use the camera or mic. Open this page in Safari (iPhone) or Chrome (Android).','err');return false}
   try{
-    const audio={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
+    const audio={echoCancellation:false,noiseSuppression:!raw,autoGainControl:!raw};
     if(mode==='reel'){
       stream=await navigator.mediaDevices.getUserMedia({audio,video:{facingMode:facing,width:{ideal:1080},height:{ideal:1920},frameRate:{ideal:30}}});
       $('cam').srcObject=stream;$('cam').classList.toggle('mirror',facing==='user');await $('cam').play().catch(()=>{});
@@ -135,6 +136,8 @@ $('save').onclick=async()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
   msg('Downloaded '+name+'. In apexme, tap Add take on this line and pick it.','ok')};
 
+const micLbl=()=>{$('mic').textContent=raw?'Mic: raw (external mic)':'Mic: auto level'};micLbl();
+$('mic').onclick=()=>{raw=!raw;try{localStorage.setItem('apexme-raw',raw?'1':'0')}catch(e){}micLbl();if(stream&&!(rec&&rec.state==='recording')){const m=mode;stop();reset();if(m==='reel')start()}msg(raw?'Raw mic: best with your external mic, no processing.':'Auto level: phone evens out your volume, louder takes.')};
 draw();setMode(mode);
 }
 </script>
