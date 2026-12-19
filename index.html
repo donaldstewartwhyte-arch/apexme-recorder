@@ -84,7 +84,7 @@ header{display:flex;justify-content:space-between;align-items:center;gap:8px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const P=new URLSearchParams(location.search);
+const P=new URLSearchParams(location.hash.length>1?location.hash.slice(1):location.search);  // apexme puts long scripts after # (no length limit there)
 const lines=P.getAll('l').filter(Boolean).flatMap(t=>{t=t.replace(/\[[^\]]*\]/g,' ').replace(/[ \t]+/g,' ').trim();if(t.length<=140)return t?[t]:[];
   const out=[];let cur='';for(const sn of t.split(/(?<=[.!?])\s+/)){if(cur&&(cur+' '+sn).length>120){out.push(cur);cur=sn}else cur=cur?cur+' '+sn:sn}if(cur)out.push(cur);return out});
 if(!lines.length)lines.push(P.get('t')||'Open a line from apexme, or just record.');
@@ -193,7 +193,7 @@ async function existingTakes(){try{const r=await gh(`/repos/${REPO}/contents/tak
 function askKeep(){return new Promise(res=>{$('choice').style.display='';$('after').style.display='none';const done=v=>{$('choice').style.display='none';$('after').style.display='';res(v)};$('ch-replace').onclick=()=>done(true);$('ch-keep').onclick=()=>done(false)})}
 async function cloudSave(blob,name,replace){
   const ts=new Date().toISOString().replace(/[:.]/g,'-');const path=`takes/${lineId}/${ts}-${name}`;
-  const meta={lineId,mode,kind:P.get('k')||'',upload:blob instanceof File,lines:lines.slice(0,40),savedAt:new Date().toISOString(),takes,name,replace:!!replace};
+  const meta={lineId,mode,kind:P.get('k')||'',upload:blob instanceof File,lines:lines.slice(0,400),savedAt:new Date().toISOString(),takes,name,replace:!!replace};
   const r=await gh(`/repos/${REPO}/contents/${encodeURI(path)}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'take '+lineId+' '+mode,content:await b64(blob)})});
   if(!r.ok){let m='';try{m=(await r.json()).message}catch(e){}throw new Error('GitHub '+r.status+(m?': '+m:''))}
   await gh(`/repos/${REPO}/contents/${encodeURI(path+'.json')}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:'meta '+lineId,content:btoa(unescape(encodeURIComponent(JSON.stringify(meta,null,1))))})}).catch(()=>{});
